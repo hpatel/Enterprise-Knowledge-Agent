@@ -1,0 +1,393 @@
+Enterprise Knowledge Intelligence Agent
+1. Product Summary
+You are building an Enterprise Knowledge Intelligence Agent whose primary purpose is to give employees trustworthy, evidence-backed answers from a company's internal knowledge.
+The product is not simply a chatbot or generic RAG system.
+Its core differentiator is knowledge trust and reasoning.
+The agent should be able to:
+- Search knowledge across multiple enterprise sources.
+- Understand what the user is actually asking.
+- Retrieve relevant evidence.
+- Determine which sources are authoritative.
+- Consider document freshness and validity.
+- Understand document versions and effective dates.
+- Detect conflicting information.
+- Distinguish current policy from outdated information.
+- Corroborate information across multiple sources.
+- Produce an answer grounded in evidence.
+- Cite the specific sources supporting the answer.
+- Identify unresolved conflicts rather than silently choosing an answer.
+- Refuse to provide a definitive answer when evidence is insufficient.
+- Respect tenant and user authorization boundaries.
+- Protect against prompt injection contained inside retrieved documents.
+- Verify the generated answer against the retrieved evidence before returning it.
+Example
+An employee asks:
+"How do I onboard a new vendor?"
+
+The agent should potentially discover:
+- Vendor onboarding policy
+- Required vendor forms
+- Procurement SOP
+- Approval workflow
+- Finance requirements
+- Relevant ERP documentation
+- Recent changes to the process
+It should then determine which information is authoritative and current.
+The response could conceptually contain:
+Answer
+A new vendor must first complete the vendor registration form, followed by procurement approval and finance verification.
+
+Confidence: High
+Knowledge date: Current as of August 2026
+Sources
+- Vendor Management Policy — Version 4
+- Procurement SOP — Updated July 2026
+- Finance Vendor Requirements
+Potential conflict
+An older Procurement SOP from 2024 specifies a different approval threshold. The newer 2026 policy supersedes it.
+
+That is fundamentally different from:
+"Here are five documents that mention vendor onboarding..."
+
+The system should reason over the knowledge, not merely retrieve it.
+2. Core Product Capabilities
+The V1 architecture should ultimately support these capabilities.
+Knowledge ingestion
+Initially support:
+1. Local PDF
+2. DOCX
+3. TXT
+4. Google Drive
+5. Confluence
+6. Slack
+The V2 architecture should allow future connectors such as:
+- SharePoint
+- Notion
+- GitHub
+- Salesforce
+- Zendesk
+- internal databases
+- other enterprise systems
+Connectors should retrieve information, while a common ingestion pipeline handles normalization and indexing.
+Knowledge understanding
+The system should extract and maintain metadata such as:
+- document title
+- source
+- author
+- created date
+- modified date
+- effective date
+- expiration date
+- version
+- document type
+- department
+- tenant
+- permissions
+- source authority
+- supersedes/superseded-by relationships
+Evidence intelligence
+The system should evaluate evidence using factors such as:
+- Authority
+- Freshness
+- Relevance
+- Specificity
+- Corroboration
+- Version validity
+Conceptually:
+Evidence Score = Authority × Freshness × Relevance × Specificity × Corroboration × Version Validity
+These factors should be configurable rather than permanently hard-coded.
+Conflict detection
+The system should identify situations such as:
+- Policy vs Slack
+- New document vs old document
+- Two policies with different requirements
+- Two departments giving different instructions
+- Official document vs unofficial employee discussion
+- Current procedure vs obsolete procedure
+The agent should not silently hide material conflicts.
+Answer verification
+The final answer should be checked against the evidence.
+The system should detect:
+- unsupported claims
+- hallucinations
+- incorrect citations
+- claims contradicted by evidence
+- outdated information
+- missing important evidence
+- unauthorized information leakage
+The system should have a bounded verification/regeneration loop rather than an unlimited agent loop.
+
+3. Technology Stack
+Frontend
+Next.js + React + TypeScript
+Use:
+- Next.js App Router
+- React
+- TypeScript
+The initial UI should remain intentionally simple.
+Primary interface:
+- Chat/question input
+- Answer
+- Confidence
+- Sources
+- Evidence
+- Conflicts
+- Knowledge date
+Backend
+Python 3.12+
+FastAPI
+The backend should provide:
+- REST APIs
+- authentication
+- tenant management
+- knowledge management
+- search/retrieval
+- agent execution
+- connector management
+- audit functionality
+
+Agent orchestration
+LangGraph
+LangGraph should orchestrate the bounded knowledge reasoning workflow.
+Conceptually:
+User Question
+      ↓
+Query Understanding
+      ↓
+Retrieve Evidence
+      ↓
+Rank Evidence
+      ↓
+Detect Conflicts
+      ↓
+Determine Truth
+      ↓
+Generate Answer
+      ↓
+Verify Answer
+      ↓
+Final Response
+
+The verification/regeneration loop should be bounded, with a maximum of approximately 3 iterations.
+LLM
+V1 should use OpenAI as the only LLM provider.
+Default model:
+GPT-5 mini
+The architecture should nevertheless use an abstraction around the LLM so another provider can eventually be introduced without redesigning the application.
+Potential future providers:
+- Gemini
+- Claude
+- other enterprise LLMs
+Embeddings
+Use:
+OpenAI text-embedding-3-small
+The embedding model should be configurable.
+Vector database
+Use:
+Pinecone Serverless
+Development:
+- knowledge-dev
+Production:
+- knowledge-prod
+Use tenant-specific namespaces for isolation.
+Example conceptual structure:
+Pinecone
+ ├── knowledge-dev
+ │    ├── tenant-A
+ │    ├── tenant-B
+ │    └── tenant-C
+ │
+ └── knowledge-prod
+      ├── tenant-A
+      ├── tenant-B
+      └── tenant-C
+
+The application should use a VectorStore abstraction, so Pinecone can eventually be replaced by another vector database if necessary.
+Relational database
+Use:
+PostgreSQL
+Development:
+Docker PostgreSQL
+Production:
+Google Cloud SQL for PostgreSQL
+PostgreSQL should not run as a GKE pod in production.
+This is important because you want independent scaling:
+GKE
+ ├── API workloads
+ ├── Agent workers
+ └── Ingestion workers
+
+Cloud SQL
+ └── PostgreSQL
+
+GKE workloads can scale independently from PostgreSQL.
+ORM / migrations
+Use:
+SQLAlchemy 2.x
+Alembic
+All schema changes should be migration-controlled.
+Cache / task infrastructure
+Development:
+Redis in Docker
+Production:
+Managed Redis
+Redis should not become a stateful application dependency running inside GKE unless there is a specific reason to change this architecture later.
+Containerization
+Docker
+Development:
+Docker Compose
+Production:
+Docker → Artifact Registry → GKE Autopilot
+Kubernetes
+Use:
+Google Kubernetes Engine Autopilot
+GKE should contain primarily stateless application workloads:
+- API
+- agent workers
+- ingestion workers
+- potentially scheduled/background workers
+Avoid premature microservices.
+The application should initially be a modular monolith whose components can later be separated if scaling or organizational requirements justify it.
+Cloud platform
+Use:
+Google Cloud Platform
+Primary production components:
+                    ┌───────────────────┐
+                    │      Users        │
+                    └─────────┬─────────┘
+                              │
+                              ▼
+                    ┌───────────────────┐
+                    │   GKE Autopilot   │
+                    │                   │
+                    │  Next.js / API    │
+                    │  Agent Workers    │
+                    │  Ingestion        │
+                    └─────┬───────┬─────┘
+                          │       │
+             ┌────────────┘       └──────────────┐
+             ▼                                   ▼
+      ┌─────────────┐                    ┌──────────────┐
+      │ Cloud SQL   │                    │ Managed Redis│
+      │ PostgreSQL  │                    │              │
+      └─────────────┘                    └──────────────┘
+
+                          │
+             ┌────────────┴─────────────┐
+             ▼                          ▼
+      ┌─────────────┐            ┌──────────────┐
+      │  Pinecone   │            │ OpenAI APIs  │
+      │ Vector DB   │            │ LLM + Embed  │
+      └─────────────┘            └──────────────┘
+
+Secrets
+Production secrets must use:
+Google Cloud Secret Manager
+Secrets should never be stored in:
+- Git
+- Docker images
+- production .env files
+- Kubernetes manifests
+- source code
+No service-account JSON keys should be used as the production authentication mechanism.
+Authentication
+V1:
+Application-managed authentication + JWT
+Do not introduce Auth0 initially.
+The architecture should leave room for future enterprise SSO/SAML/OIDC.
+Multi-tenancy
+Multi-tenancy is a day-one architectural requirement.
+Every knowledge object must belong to exactly one tenant.
+Tenant isolation must exist across:
+- PostgreSQL
+- Pinecone
+- APIs
+- retrieval
+- ingestion
+- authorization
+- audit events
+- conversations
+- documents
+The LLM must never be responsible for enforcing tenant isolation.
+4. High-Level Architecture
+The application should conceptually be divided into these domains:
+                    Enterprise Knowledge Agent
+                              │
+             ┌────────────────┼────────────────┐
+             │                │                │
+             ▼                ▼                ▼
+        Knowledge         Intelligence      Platform
+        Management        Engine            Services
+             │                │                │
+       ┌─────┼─────┐      ┌───┼────┐      ┌───┼────┐
+       ▼     ▼     ▼      ▼   ▼    ▼      ▼   ▼    ▼
+     Drive  Conf. Slack  RAG Trust Verify Auth DB Redis
+                              │
+                              ▼
+                           Pinecone
+                              │
+                              ▼
+                            LLM
+
+The major architectural abstractions should include:
+KnowledgeConnector
+Responsible for obtaining knowledge from external sources.
+DocumentProcessor
+Responsible for normalization and extraction.
+Chunker
+Responsible for creating retrieval units.
+EmbeddingProvider
+Responsible for generating embeddings.
+VectorStore
+Responsible for vector storage/search.
+EvidenceEngine
+Responsible for evidence scoring, ranking, validity, and corroboration.
+ConflictEngine
+Responsible for identifying contradictory evidence.
+LLMProvider
+Responsible for LLM interaction.
+KnowledgeAgent
+Responsible for orchestrating the reasoning workflow.
+
+
+Phase 0:
+
+Establish the development and production architecture without implementing the actual knowledge intelligence product.
+Includes
+- Windows + WSL2 development environment
+- Debian under WSL2
+- Docker Desktop + WSL2 integration
+- Git/GitHub
+- VS Code + WSL
+- Python
+- Node.js
+- gcloud CLI
+- GCP project
+- GCP billing
+- required GCP APIs
+- Artifact Registry
+- Secret Manager capability
+- Pinecone development environment
+- repository architecture
+- AGENTS.md
+- backend foundation
+- frontend foundation
+- Docker Compose
+- PostgreSQL
+- Redis
+- SQLAlchemy
+- Alembic
+- initial database schema
+- configuration system
+- provider abstractions
+- documentation
+- CI
+- security baseline
+Initial database
+Only foundational entities:
+- tenants
+- users
+- audit_events
+No document/RAG/agent schema yet.
+Outcome
+A reproducible development platform ready for product development.

@@ -1,0 +1,16 @@
+                                   Table "public.tenants"
+   Column   |           Type           | Collation | Nullable |           Default           
+------------+--------------------------+-----------+----------+-----------------------------
+ id         | uuid                     |           | not null | gen_random_uuid()
+ name       | character varying(255)   |           | not null | 
+ slug       | character varying(255)   |           | not null | 
+ status     | character varying(50)    |           | not null | 'active'::character varying
+ created_at | timestamp with time zone |           | not null | now()
+ updated_at | timestamp with time zone |           | not null | now()
+Indexes:
+    "tenants_pkey" PRIMARY KEY, btree (id)
+    "uq_tenants_slug" UNIQUE CONSTRAINT, btree (slug)
+Referenced by:
+    TABLE "audit_events" CONSTRAINT "audit_events_tenant_id_fkey" FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+    TABLE "users" CONSTRAINT "users_tenant_id_fkey" FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+
