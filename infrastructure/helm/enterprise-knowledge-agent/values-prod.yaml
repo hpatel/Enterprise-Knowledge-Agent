@@ -15,7 +15,7 @@ global:
   # GSA used by the backend + worker KSAs for Cloud SQL + Secret Manager.
   workload_identity_gsa: enterprise-knowledge-agent@enterprise-knowledge-prod.iam.gserviceaccount.com
   # Artifact Registry repo path. Example: us-central1-docker.pkg.dev/enterprise-knowledge-prod/eka-images
-  imageRegistry: ""
+  imageRegistry: "us-central1-docker.pkg.dev/enterprise-knowledge-prod/eka-images"
 
 # Backend connects to Cloud SQL (private IP) + Memorystore (private IP).
 # These are REAL private IPs set during provisioning — replace after `gcloud` runs.
