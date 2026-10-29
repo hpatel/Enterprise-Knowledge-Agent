@@ -50,12 +50,12 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: backend-secrets
-                  key: openai-key
+                  key: openai-api-key
             - name: PINECONE_API_KEY
               valueFrom:
                 secretKeyRef:
                   name: backend-secrets
-                  key: pinecone-key
+                  key: pinecone-api-key
           resources:
             {{- toYaml .Values.worker.resources | nindent 12 }}
           volumeMounts:

@@ -165,6 +165,10 @@ serviceAccounts:
     name: frontend
     gsa: "" # frontend doesn't call GCP APIs; leave empty or set no-scope GSA
 
+# Secrets from GCP Secret Manager via CSI driver
+secretManager:
+  enabled: true
+
 autoscaling:
   enabled: true
   minReplicas: 1

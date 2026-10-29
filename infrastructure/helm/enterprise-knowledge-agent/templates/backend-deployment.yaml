@@ -61,12 +61,12 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: backend-secrets
-                  key: openai-key
+                  key: openai-api-key
             - name: PINECONE_API_KEY
               valueFrom:
                 secretKeyRef:
                   name: backend-secrets
-                  key: pinecone-key
+                  key: pinecone-api-key
           livenessProbe:
             {{- toYaml .Values.backend.livenessProbe | nindent 12 }}
           readinessProbe:
