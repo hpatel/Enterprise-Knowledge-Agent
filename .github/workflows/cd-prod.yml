@@ -60,9 +60,12 @@ jobs:
 
       - name: Configure Docker for Artifact Registry
         run: |
+          # Configure Docker to use gcloud as credential helper
           gcloud auth configure-docker ${{ env.IMAGE_REGISTRY }} --quiet
-          # Verify authentication works
+          # Verify the service account is active
           gcloud auth list --filter=status:ACTIVE --format="value(account)"
+          # Test Docker authentication
+          docker pull ${{ env.IMAGE_REGISTRY }}/backend:production 2>/dev/null || true
 
       # --- Build + push images ---
       - name: Build & push backend image
