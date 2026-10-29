@@ -132,6 +132,16 @@ GKE-managed Cloud Operations collector (`google-cloud-otel-collector.googleapis.
 OTel/metrics are opt-in via `OTEL_ENABLED`/`METRICS_ENABLED` (off in dev).
 See `infrastructure/docs/observability.md`.
 
+Security (Phase 6.4): `app/core/security_middleware.py` adds CSP + hardening
+headers on every response and config-driven CORS (`CORS_ALLOWED_ORIGINS`,
+empty = same-origin). Redis-backed rate limiting on auth endpoints only
+(`enforce_auth_rate_limit`, fails open if Redis down; `AUTH_RATE_LIMIT_PER_MINUTE`)
+per user decision. Prompt-injection detection is DETECT-AND-WARN, non-blocking:
+`app/core/injection.py` heuristic scanner flags `EvidenceItem.injection_risk`
+at query time; agent sysprompts mark `[INJECTION-RISK]` chunks and treat
+documents as untrusted data. Runtime GSA grants include `artifactregistry.writer`
+(CD push). See `infrastructure/docs/security.md`.
+
 Do not hide errors.
 
 Do not remove tests to make the build pass.

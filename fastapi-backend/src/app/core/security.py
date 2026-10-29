@@ -1,25 +1,58 @@
 """Security utilities: JWT tokens, password hashing, and authentication dependencies."""
 
-from datetime import datetime, timedelta, timezone
-from typing import Annotated, Optional
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 from pydantic import BaseModel
-
-from app.core.config import Settings, get_settings
-from app.db.session import get_session
-from app.models.user import User
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import Settings, get_settings
+from app.db.redis import get_redis_client
+from app.db.session import get_session
+from app.models.user import User
 
 # Password hashing context
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 # HTTP Bearer token scheme
 security = HTTPBearer(auto_error=False)
+
+
+async def enforce_auth_rate_limit(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)] = None,
+) -> None:
+    """Rate-limit auth endpoints per client IP (brute-force protection).
+
+    Uses the existing Redis-backed sliding-window counter. Fails open (does
+    not block) if Redis is unavailable so auth doesn't become a hard outage.
+    """
+    if settings is None:
+        settings = get_settings()
+    client_ip = request.client.host if request.client else "unknown"
+    key = f"auth:{client_ip}:{request.url.path}"
+    try:
+        redis = get_redis_client()
+        _, allowed = await redis.increment_rate_limit(
+            key,
+            window_seconds=60,
+            limit=settings.auth_rate_limit_per_minute,
+        )
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many auth attempts. Please retry shortly.",
+            )
+    except HTTPException:
+        raise
+    except Exception:
+        # Fail open: never take auth down because Redis is unavailable.
+        return
 
 
 class TokenData(BaseModel):
@@ -47,10 +80,10 @@ def create_access_token(
     tenant_id: str,
     email: str,
     role: str,
-    expires_delta: Optional[timedelta] = None,
+    expires_delta: timedelta | None = None,
 ) -> str:
     """Create a JWT access token."""
-    expire = datetime.now(timezone.utc) + (
+    expire = datetime.now(UTC) + (
         expires_delta or timedelta(minutes=settings.jwt_access_token_expire_minutes)
     )
     to_encode = {
@@ -72,7 +105,7 @@ def create_refresh_token(
     role: str,
 ) -> str:
     """Create a JWT refresh token."""
-    expire = datetime.now(timezone.utc) + timedelta(days=settings.jwt_refresh_token_expire_days)
+    expire = datetime.now(UTC) + timedelta(days=settings.jwt_refresh_token_expire_days)
     to_encode = {
         "sub": user_id,
         "tenant_id": tenant_id,
@@ -108,7 +141,7 @@ def get_password_hash(password: str) -> str:
 
 
 async def get_current_user(
-    credentials: Annotated[Optional[HTTPAuthorizationCredentials], Depends(security)],
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)],
     session: Annotated[AsyncSession, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> User:
@@ -151,7 +184,7 @@ async def get_current_user(
 
 
 async def get_current_tenant_id(
-    credentials: Annotated[Optional[HTTPAuthorizationCredentials], Depends(security)],
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> str:
     """Extract tenant_id from JWT token (for tenant-scoped operations)."""
@@ -181,10 +214,10 @@ def get_tenant_id_from_header(
 
 
 async def get_optional_current_user(
-    credentials: Annotated[Optional[HTTPAuthorizationCredentials], Depends(security)],
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)],
     session: Annotated[AsyncSession, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
-) -> Optional[User]:
+) -> User | None:
     """Get the current user if authenticated, otherwise return None."""
     if credentials is None:
         return None

@@ -78,6 +78,35 @@ class Settings(BaseSettings):
     metrics_enabled: bool = False
     metrics_path: str = "/metrics"
 
+    # --- Security (Phase 6.4) ---
+    # Comma-separated list of allowed CORS origins, e.g.
+    # "http://localhost:3000,https://app.example.com". Empty = same-origin only.
+    cors_allowed_origins: str = ""
+    # Comma-separated list of HTTP methods allowed for CORS preflight.
+    cors_allowed_methods: str = "*"
+    # Comma-separated list of headers allowed for CORS preflight.
+    cors_allowed_headers: str = "*"
+    # Rate limits (requests per window). Auth endpoints are the only ones
+    # rate-limited (brute-force protection); LLM/query endpoints stay unlimited.
+    auth_rate_limit_per_minute: int = 10
+    # Prompt-injection scan: detect + warn (non-blocking) on retrieved chunks.
+    injection_scan_enabled: bool = True
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        """Parse the comma-separated CORS origins into a list."""
+        return [o.strip() for o in self.cors_allowed_origins.split(",") if o.strip()]
+
+    @property
+    def cors_method_list(self) -> list[str]:
+        """Parse the comma-separated CORS methods into a list."""
+        return [m.strip() for m in self.cors_allowed_methods.split(",") if m.strip()]
+
+    @property
+    def cors_header_list(self) -> list[str]:
+        """Parse the comma-separated CORS headers into a list."""
+        return [h.strip() for h in self.cors_allowed_headers.split(",") if h.strip()]
+
     @property
     def database_url(self) -> str:
         """Build the async SQLAlchemy database URL."""

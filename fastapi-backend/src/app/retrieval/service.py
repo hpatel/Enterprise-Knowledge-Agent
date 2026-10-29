@@ -181,10 +181,27 @@ class RetrievalService:
                     section_path=chunk.section_path if chunk else None,
                     content=r.text or (chunk.content if chunk else ""),
                     vector_score=r.score,
+                    injection_risk=self._scan_injection(r.text or (chunk.content if chunk else "")),
                 )
             )
 
         return evidence
+
+    def _scan_injection(self, content: str) -> bool:
+        """Run the prompt-injection scanner over chunk content (when enabled).
+
+        Non-blocking: returns a flag used by the agent to treat the chunk as
+        untrusted — it does not remove the chunk from results.
+        """
+        if not self.settings.injection_scan_enabled:
+            return False
+        try:
+            from app.core.injection import scan_chunk_for_injection
+
+            return scan_chunk_for_injection(content)
+        except Exception:
+            # Scanner must never break retrieval — fail open (not flagged).
+            return False
 
     async def get_knowledge_date(self, tenant_id: str, session: AsyncSession) -> datetime:
         """Get the knowledge date: the most recent document modified date."""

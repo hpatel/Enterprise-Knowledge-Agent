@@ -66,6 +66,11 @@ class EvidenceItem(BaseModel):
     is_expired: bool = False
     superseded_by: str | None = None
 
+    # Prompt-injection scan (Phase 6.4): True = chunk text contains signals
+    # that look like instructions aimed at an LLM. Non-blocking: the chunk is
+    # still returned, but the agent must treat it as untrusted data.
+    injection_risk: bool = False
+
 
 # --- Conflicts ---
 

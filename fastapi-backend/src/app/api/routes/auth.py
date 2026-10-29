@@ -6,12 +6,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.core.security import (
-    Token,
     create_access_token,
     create_refresh_token,
     decode_token,
-    get_password_hash,
+    enforce_auth_rate_limit,
     get_current_user,
+    get_password_hash,
     verify_password,
 )
 from app.db.session import get_session
@@ -22,7 +22,11 @@ from app.schemas.user import UserRead
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    dependencies=[Depends(enforce_auth_rate_limit)],
+)
 async def login(
     request: LoginRequest,
     session: AsyncSession = Depends(get_session),
@@ -69,7 +73,12 @@ async def login(
     )
 
 
-@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    response_model=TokenResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(enforce_auth_rate_limit)],
+)
 async def register(
     request: RegisterRequest,
     session: AsyncSession = Depends(get_session),
@@ -131,7 +140,7 @@ async def refresh_token(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="refresh_token field required",
         )
-    
+
     token_data = decode_token(refresh_token, settings)
 
     if token_data.type != "refresh":

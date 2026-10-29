@@ -12,6 +12,7 @@ from app.api import api_router
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging, get_logger
 from app.core.otel import init_observability, instrument_fastapi
+from app.core.security_middleware import configure_security
 from app.core.tenant import TenantMiddleware
 from app.db.redis import close_redis, init_redis
 
@@ -47,6 +48,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # Add observability instrumentation (no-op when OTel disabled).
     instrument_fastapi(app)
+
+    # Security: hardening headers + CORS (same-origin by default).
+    configure_security(app, settings)
 
     # Add tenant resolution middleware
     app.add_middleware(TenantMiddleware)

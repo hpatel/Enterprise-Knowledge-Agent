@@ -250,7 +250,7 @@ models/
 ├── connector.py          # NEW - ConnectorConfig
 alembic/versions/
 ├── 0002_documents.py     # NEW
-├── 003_connectors.py     # NEW
+├── 003_connectors.py     #  NEW
 ```
 
 ### Frontend (frontend/src/)
