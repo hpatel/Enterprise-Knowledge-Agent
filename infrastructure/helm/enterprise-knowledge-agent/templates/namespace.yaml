@@ -1,0 +1,14 @@
+{{- if eq .Values.global.namespace "default" }}
+# no-op: default namespace already exists
+{{- else }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.global.namespace | quote }}
+  labels:
+    {{- if .Values.podSecurityStandard.enabled }}
+    pod-security.kubernetes.io/enforce: {{ .Values.podSecurityStandard.enforce }}
+    pod-security.kubernetes.io/audit: {{ .Values.podSecurityStandard.enforce }}
+    pod-security.kubernetes.io/warn: {{ .Values.podSecurityStandard.enforce }}
+    {{- end }}
+{{- end }}

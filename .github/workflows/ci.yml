@@ -1,0 +1,99 @@
+# CI pipeline for the Enterprise Knowledge Agent.
+#
+# Runs on push to `main` and on pull requests.
+#
+# Jobs (all independent, run in parallel):
+#   backend  - lint (non-blocking), unit tests, Docker build
+#   frontend - lint, typecheck, production build, Docker build
+#
+# Secrets are never placed in source. The build steps do NOT require API keys:
+# - Backend tests run with integration tests skipped (they need live services).
+# - No LLM/Pinecone/Postgres access happens in CI.
+#
+# Note: ruff is intentionally NON-BLOCKING right now (`continue-on-error`) because
+# the codebase has pre-existing lint debt. It still reports issues to the PR.
+# mypy is not run in CI yet (see plan.md Phase 6 hardening — deferred).
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Used by the Docker build step to tag images locally.
+  IMAGE_TAG: ci-${{ github.sha }}
+
+jobs:
+  backend:
+    name: Backend (lint, test, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: fastapi-backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: fastapi-backend/pyproject.toml
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Lint (ruff) — non-blocking
+        continue-on-error: true
+        run: ruff check .
+
+      - name: Unit tests (pytest)
+        # Integration tests are marked `integration` and auto-skipped —
+        # they need real Postgres/Pinecone/LLM, which CI does not provide.
+        run: |
+          pytest -m "not integration" -q
+
+      - name: Build backend image
+        run: |
+          docker build -t enterprise-knowledge-agent-backend:${{ env.IMAGE_TAG }} .
+
+  frontend:
+    name: Frontend (lint, typecheck, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint (next lint)
+        run: npm run lint
+
+      - name: Typecheck (tsc)
+        run: npx tsc --noEmit
+
+      - name: Build (production)
+        run: npm run build
+
+      - name: Build frontend image
+        run: |
+          docker build -t enterprise-knowledge-agent-frontend:${{ env.IMAGE_TAG }} .

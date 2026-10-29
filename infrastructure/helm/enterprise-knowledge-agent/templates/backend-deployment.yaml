@@ -1,0 +1,100 @@
+{{- if .Values.backend.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: {{ .Values.global.namespace | quote }}
+  labels:
+    app: enterprise-knowledge-agent
+    component: backend
+spec:
+  replicas: {{ .Values.backend.replicaCount }}
+  selector:
+    matchLabels:
+      app: enterprise-knowledge-agent
+      component: backend
+  template:
+    metadata:
+      labels:
+        app: enterprise-knowledge-agent
+        component: backend
+    spec:
+      serviceAccountName: {{ .Values.serviceAccounts.backend.name }}
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        allowPrivilegeEscalation: false
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: "{{ .Values.global.imageRegistry }}/{{ .Values.backend.image.repository }}:{{ .Values.backend.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - containerPort: 8000
+              name: http
+          env:
+            {{- range .Values.backend.env }}
+            - name: {{ .name }}
+              value: {{ .value | quote }}
+            {{- end }}
+            # Secrets come from the Secret Manager CSI driver. The
+            # SecretProviderClass (provisioned with the cluster) mounts the
+            # secrets as files AND materializes them into a k8s Secret named
+            # `backend-secrets` via `secretObjects`, which we reference here.
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  # Secret created by the SecretProviderClass (secretObjects).
+                  name: backend-secrets
+                  key: postgres-password
+            - name: JWT_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: backend-secrets
+                  key: jwt-secret
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: backend-secrets
+                  key: openai-key
+            - name: PINECONE_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: backend-secrets
+                  key: pinecone-key
+          livenessProbe:
+            {{- toYaml .Values.backend.livenessProbe | nindent 12 }}
+          readinessProbe:
+            {{- toYaml .Values.backend.readinessProbe | nindent 12 }}
+          resources:
+            {{- toYaml .Values.backend.resources | nindent 12 }}
+          volumeMounts:
+            {{- if .Values.secretManager.enabled }}
+            - name: secrets-store-inline
+              mountPath: "/secrets"
+              readOnly: true
+            {{- end }}
+            {{- range .Values.backend.volumeMounts }}
+            - name: {{ .name }}
+              mountPath: {{ .mountPath | quote }}
+              readOnly: {{ .readOnly | default false }}
+            {{- end }}
+      volumes:
+        {{- if .Values.secretManager.enabled }}
+        - name: secrets-store-inline
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: enterprise-knowledge-agent-backend-sa
+        {{- end }}
+        {{- range .Values.backend.volumes }}
+        - name: {{ .name }}
+          {{- toYaml .spec | nindent 10 }}
+        {{- end }}
+{{- end }}

@@ -64,6 +64,20 @@ class Settings(BaseSettings):
     agent_max_verification_iterations: int = 3
     agent_retrieval_top_k: int = 10
 
+    # --- Observability (Phase 6.3) ---
+    # Enable OpenTelemetry tracing/metrics. Off in local dev by default so the
+    # auto-instrumentation doesn't talk to a collector that isn't running.
+    otel_enabled: bool = False
+    # OTLP endpoint for the GKE-managed Cloud Operations collector. On GKE the
+    # well-known internal endpoint is `google-cloud-otel-collector.googleapis.com:443`.
+    otel_exporter_endpoint: str = "google-cloud-otel-collector.googleapis.com:443"
+    otel_service_name: str = "enterprise-knowledge-agent"
+    # Cloud Trace sampling ratio (0.0-1.0). 1.0 = trace every request.
+    otel_trace_sample_ratio: float = 1.0
+    # Prometheus metrics endpoint path exposed by /metrics
+    metrics_enabled: bool = False
+    metrics_path: str = "/metrics"
+
     @property
     def database_url(self) -> str:
         """Build the async SQLAlchemy database URL."""

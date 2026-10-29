@@ -1,0 +1,167 @@
+# Production values for the Enterprise Knowledge Agent (GKE Autopilot).
+#
+# Usage:
+#   helm upgrade --install enterprise-knowledge-agent \
+#     infrastructure/helm/enterprise-knowledge-agent \
+#     -f infrastructure/helm/enterprise-knowledge-agent/values-prod.yaml
+#
+# All credentials come from GCP Secret Manager via Workload Identity —
+# NO long-lived JSON keys are used anywhere.
+
+global:
+  project_id: enterprise-knowledge-prod
+  region: us-central1
+  namespace: default
+  # GSA used by the backend + worker KSAs for Cloud SQL + Secret Manager.
+  workload_identity_gsa: enterprise-knowledge-agent@enterprise-knowledge-prod.iam.gserviceaccount.com
+  # Artifact Registry repo path. Example: us-central1-docker.pkg.dev/enterprise-knowledge-prod/eka-images
+  imageRegistry: ""
+
+# Backend connects to Cloud SQL (private IP) + Memorystore (private IP).
+# These are REAL private IPs set during provisioning — replace after `gcloud` runs.
+backend:
+  replicaCount: 2
+  image:
+    repository: backend
+    tag: production
+  env:
+    - name: ENVIRONMENT
+      value: "production"
+    - name: LOG_LEVEL
+      value: "INFO"
+    - name: POSTGRES_HOST
+      value: "10.127.0.3" # Cloud SQL private IP (eka-postgres)
+    - name: POSTGRES_PORT
+      value: "5432"
+    - name: POSTGRES_DB
+      value: "knowledge_agent"
+    - name: POSTGRES_USER
+      value: "eka"
+    - name: REDIS_HOST
+      value: "10.25.56.187" # Memorystore private IP (eka-redis)
+    - name: REDIS_PORT
+      value: "6379"
+    - name: LLM_PROVIDER
+      value: "openai"
+    - name: LLM_MODEL
+      value: "gpt-5-mini"
+    - name: EMBEDDING_PROVIDER
+      value: "openai"
+    - name: EMBEDDING_MODEL
+      value: "text-embedding-3-small"
+    - name: PINECONE_INDEX
+      value: "knowledge-prod"
+    # --- Observability (Phase 6.3) ---
+    - name: OTEL_ENABLED
+      value: "true"
+    - name: OTEL_EXPORTER_ENDPOINT
+      value: "google-cloud-otel-collector.googleapis.com:443"
+    - name: OTEL_SERVICE_NAME
+      value: "enterprise-knowledge-agent-backend"
+    - name: OTEL_TRACE_SAMPLE_RATIO
+      value: "1.0"
+    - name: METRICS_ENABLED
+      value: "true"
+    - name: METRICS_PATH
+      value: "/metrics"
+  service:
+    metricsAnnotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/path: "/metrics"
+      prometheus.io/port: "8000"
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+
+worker:
+  replicaCount: 1
+  image:
+    repository: backend
+    tag: production
+  env:
+    - name: ENVIRONMENT
+      value: "production"
+    - name: LOG_LEVEL
+      value: "INFO"
+    - name: POSTGRES_HOST
+      value: "10.127.0.3" # Cloud SQL private IP (eka-postgres)
+    - name: POSTGRES_PORT
+      value: "5432"
+    - name: POSTGRES_DB
+      value: "knowledge_agent"
+    - name: POSTGRES_USER
+      value: "eka"
+    - name: REDIS_HOST
+      value: "10.25.56.187" # Memorystore private IP (eka-redis)
+    - name: REDIS_PORT
+      value: "6379"
+    - name: LLM_PROVIDER
+      value: "openai"
+    - name: LLM_MODEL
+      value: "gpt-5-mini"
+    - name: EMBEDDING_PROVIDER
+      value: "openai"
+    - name: EMBEDDING_MODEL
+      value: "text-embedding-3-small"
+    - name: PINECONE_INDEX
+      value: "knowledge-prod"
+    # --- Observability (Phase 6.3) ---
+    - name: OTEL_ENABLED
+      value: "true"
+    - name: OTEL_EXPORTER_ENDPOINT
+      value: "google-cloud-otel-collector.googleapis.com:443"
+    - name: OTEL_SERVICE_NAME
+      value: "enterprise-knowledge-agent-worker"
+    - name: OTEL_TRACE_SAMPLE_RATIO
+      value: "1.0"
+    - name: METRICS_ENABLED
+      value: "true"
+    - name: METRICS_PATH
+      value: "/metrics"
+
+frontend:
+  replicaCount: 1
+  image:
+    repository: frontend
+    tag: production
+  env:
+    - name: NODE_ENV
+      value: "production"
+    - name: BACKEND_URL
+      value: "http://backend:8000" # in-cluster Service DNS
+    - name: NEXT_PUBLIC_API_BASE_URL
+      value: "http://localhost:8000/api/v1" # browser fallback; real calls go via proxy
+
+ingress:
+  enabled: true
+  className: gce
+  host: "" # no domain yet — access via the ingress external IP
+  annotations:
+    kubernetes.io/ingress.global-static-ip-name: eka-ingress-ip
+    kubernetes.io/ingress.allow-http: "true"
+  labels: {}
+
+serviceAccounts:
+  backend:
+    name: backend
+    gsa: "" # uses global.workload_identity_gsa
+  worker:
+    name: worker
+    gsa: "" # uses global.workload_identity_gsa
+  frontend:
+    name: frontend
+    gsa: "" # frontend doesn't call GCP APIs; leave empty or set no-scope GSA
+
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 65
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1

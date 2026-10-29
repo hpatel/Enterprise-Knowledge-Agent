@@ -109,6 +109,29 @@ After implementation:
 - report failures
 - fix failures before continuing
 
+CI: `.github/workflows/ci.yml` runs on push/PR (backend + frontend jobs).
+The CI test command is `pytest -m "not integration"` (integration tests need
+live Postgres/Pinecone/LLM and are skipped). ruff is non-blocking in CI
+(`continue-on-error`) — lint debt is tracked, but a red ruff step must NOT
+block a merge. mypy is deferred from CI (see plan.md Phase 6 hardening).
+When changing Alembic migrations, always test `alembic upgrade head` locally.
+
+Deployment: GKE Autopilot via `.github/workflows/cd-prod.yml`. Auth is
+Workload Identity Federation end-to-end — NO long-lived JSON keys. Runtime
+secrets come from GCP Secret Manager via the Secret Manager CSI driver
+(`infrastructure/k8s/secret-provider-class.yaml`). Provisioning is
+`infrastructure/provision.sh` (idempotent). Helm chart:
+`infrastructure/helm/enterprise-knowledge-agent` (backend/worker/frontend +
+ingress). Postgres = Cloud SQL, Redis = Memorystore — never inside GKE.
+Frontend proxies to backend via `BACKEND_URL` (k8s Service DNS).
+
+Observability (Phase 6.3): backend/worker export OTel traces+metrics to the
+GKE-managed Cloud Operations collector (`google-cloud-otel-collector.googleapis.com:443`)
+→ Cloud Trace; `/metrics` (Prometheus) is scraped by GKE Managed Prometheus via
+`prometheus.io/*` Service annotations. Runtime GSA has `roles/cloudtrace.agent`.
+OTel/metrics are opt-in via `OTEL_ENABLED`/`METRICS_ENABLED` (off in dev).
+See `infrastructure/docs/observability.md`.
+
 Do not hide errors.
 
 Do not remove tests to make the build pass.

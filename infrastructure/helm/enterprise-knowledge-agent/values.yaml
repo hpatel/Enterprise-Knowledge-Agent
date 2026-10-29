@@ -1,0 +1,261 @@
+# Default values for the enterprise-knowledge-agent chart.
+# Deployed with `helm upgrade --install` using values from environments/.
+#
+# Secrets are NEVER placed here. All credentials come from GCP Secret Manager via
+# the GKE Workload Identity Secret Manager CSI driver, mounted at
+# /secrets/<secret-name>/<key>. The backend reads them as env via a
+# secrets-store-csi mount + env mapping.
+
+# --- Global ---
+
+global:
+  # GKE region/zone where the cluster lives.
+  region: us-central1
+  # GCP project hosting the GKE cluster, Cloud SQL, Memorystore, Artifact Registry.
+  project_id: ""
+  # Kubernetes namespace everything is deployed to.
+  namespace: default
+  # GSA used by the Kubernetes ServiceAccounts (Workload Identity Federation).
+  # One GSA can be shared; grants: Cloud SQL Client, Secret Manager Accessor,
+  # and an Artifact Reader permission is only needed for deployment, not runtime.
+  workload_identity_gsa: enterprise-knowledge-agent@ENTER-PROJECT-ID.iam.gserviceaccount.com
+  # Docker registry path prefix (no image tag).
+  imageRegistry: ""
+  # Pull policy for images.
+  imagePullPolicy: IfNotPresent
+  # Timezone used in config.
+  timezone: UTC
+
+# --- Backend (FastAPI) ---
+
+backend:
+  enabled: true
+  # Uvicorn workers.
+  replicaCount: 1
+  image:
+    repository: backend
+    tag: latest
+  service:
+    type: ClusterIP
+    port: 8000
+    # Scraped by GKE Managed Prometheus when metrics are enabled.
+    metricsAnnotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/path: "/metrics"
+      prometheus.io/port: "8000"
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  # Environment variables injected directly into the container (non-secret).
+  env:
+    - name: ENVIRONMENT
+      value: "production"
+    - name: LOG_LEVEL
+      value: "INFO"
+    - name: API_V1_PREFIX
+      value: "/api/v1"
+    - name: POSTGRES_HOST
+      value: "10.35.0.4" # Cloud SQL private IP (set during provisioning)
+    - name: POSTGRES_PORT
+      value: "5432"
+    - name: POSTGRES_DB
+      value: "knowledge_agent"
+    - name: POSTGRES_USER
+      value: "knowledge"
+    - name: REDIS_HOST
+      value: "10.36.0.5" # Memorystore private IP (set during provisioning)
+    - name: REDIS_PORT
+      value: "6379"
+    - name: LLM_PROVIDER
+      value: "openai"
+    - name: LLM_MODEL
+      value: "gpt-5-mini"
+    - name: EMBEDDING_PROVIDER
+      value: "openai"
+    - name: EMBEDDING_MODEL
+      value: "text-embedding-3-small"
+    - name: PINECONE_INDEX
+      value: "knowledge-prod"
+    # Evidence scoring weights and agent tuning come from Settings defaults.
+  # TLS/Paths used by the ingress (only relevant when ingress enabled).
+  ingress:
+    enabled: false
+    host: ""
+    path: "/"
+  # --- Startup/readiness probes ---
+  livenessProbe:
+    httpGet:
+      path: /api/v1/health
+      port: 8000
+    initialDelaySeconds: 10
+    periodSeconds: 15
+  readinessProbe:
+    httpGet:
+      path: /api/v1/health
+      port: 8000
+    initialDelaySeconds: 5
+    periodSeconds: 10
+  # --- Volume mounts ---
+  volumes: []
+  volumeMounts: []
+
+# --- Worker (Celery) ---
+
+worker:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: backend
+    tag: latest
+  command: ["celery", "-A", "app.worker.celery_app", "worker", "--loglevel=info", "--concurrency=2"]
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  # Worker must keep in sync with backend env.
+  env:
+    - name: ENVIRONMENT
+      value: "production"
+    - name: LOG_LEVEL
+      value: "INFO"
+    - name: POSTGRES_HOST
+      value: "10.35.0.4" # Cloud SQL private IP
+    - name: POSTGRES_PORT
+      value: "5432"
+    - name: POSTGRES_DB
+      value: "knowledge_agent"
+    - name: POSTGRES_USER
+      value: "knowledge"
+    - name: REDIS_HOST
+      value: "10.36.0.5" # Memorystore private IP
+    - name: REDIS_PORT
+      value: "6379"
+    - name: LLM_PROVIDER
+      value: "openai"
+    - name: LLM_MODEL
+      value: "gpt-5-mini"
+    - name: EMBEDDING_PROVIDER
+      value: "openai"
+    - name: EMBEDDING_MODEL
+      value: "text-embedding-3-small"
+    - name: PINECONE_INDEX
+      value: "knowledge-prod"
+  volumes: []
+  volumeMounts: []
+
+# --- Frontend (Next.js standalone) ---
+
+frontend:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: frontend
+    tag: latest
+  service:
+    type: ClusterIP
+    port: 3000
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  # Runtime env for the Next standalone server.
+  env:
+    - name: NODE_ENV
+      value: "production"
+    - name: BACKEND_URL
+      value: "http://backend:8000" # points at the backend Service in-cluster
+    # Used only for browser-side health checks (local dev fallback).
+    - name: NEXT_PUBLIC_API_BASE_URL
+      value: "http://localhost:8000/api/v1"
+  livenessProbe:
+    httpGet:
+      path: /
+      port: 3000
+    initialDelaySeconds: 10
+    periodSeconds: 15
+  readinessProbe:
+    httpGet:
+      path: /
+      port: 3000
+    initialDelaySeconds: 5
+    periodSeconds: 10
+
+# --- Ingress ---
+
+ingress:
+  enabled: false
+  className: gce
+  # host is required when enabled. TLS is provided by a Google-managed cert
+  # once a domain is attached; without it, use the ingress lb-ip directly.
+  host: ""
+  path: /
+  annotations: {}
+  labels: {}
+
+# --- Cluster-wide ---
+
+# Workload Identity Federation (WIF) — the ONLY auth mechanism.
+# Kubernetes ServiceAccount -> GSA via iam.gke.io/gcp-service-account annotation.
+serviceAccounts:
+  backend:
+    name: backend
+    # GSA the backend KSA impersonates at runtime (for Cloud SQL, Secret Manager).
+    gsa: ""
+  worker:
+    name: worker
+    gsa: ""
+  frontend:
+    name: frontend
+    gsa: ""
+
+# Secrets from GCP Secret Manager. Mounted via secrets-store.csi.k8s.io/x-msds.
+# Each entry maps a secret name to a volume + mounts at /secrets/<name>.
+secretManager:
+  enabled: false
+  # Must be pre-created (part of provisioning): a SecretProviderClass per secret.
+  # provider: gcp
+  secrets:
+    - name: postgres-password
+      secretKey: postgres_password
+      mountPath: /secrets/postgres-password
+    - name: jwt-secret
+      secretKey: jwt_secret
+      mountPath: /secrets/jwt-secret
+    - name: openai-key
+      secretKey: openai_api_key
+      mountPath: /secrets/openai-key
+    - name: pinecone-key
+      secretKey: pinecone_api_key
+      mountPath: /secrets/pinecone-key
+
+# --- HPA ---
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 60
+
+# --- PDB ---
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# --- NetworkPolicy ---
+networkPolicies:
+  enabled: true
+
+# --- PodSecurity (PSA) ---
+podSecurityStandard:
+  enabled: true
+  # GKE Autopilot enforces `restricted` by default; keep our labels consistent.
+  enforce: restricted

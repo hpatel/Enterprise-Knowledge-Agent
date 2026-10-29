@@ -1,0 +1,114 @@
+# Continuous Deployment — GKE Autopilot via Workload Identity Federation.
+#
+# Auth: GitHub Actions OIDC → Google WIF pool → impersonate the runtime GSA.
+# NO long-lived JSON service account keys are used (by design).
+#
+# Trigger: push to main (after CI passes), or manual workflow_dispatch.
+# Secrets used (repo settings → Secrets and variables):
+#   WIF_PROVIDER  - "projects/<proj>/locations/global/workloadIdentityPools/<pool>/providers/github-oidc"
+#   PROJECT_ID    - GCP project id
+#   REGION        - GCP region (us-central1)
+#   CLUSTER_NAME  - GKE cluster name
+#   AR_REPO       - Artifact Registry repo name (eka-images)
+#
+# The CD workflow parses the pool provider id to get the pool name needed by
+# google-github-actions/auth (workload_identity_provider expects pool/provider).
+
+name: CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_REGISTRY: us-central1-docker.pkg.dev/${{ secrets.PROJECT_ID }}/eka-images
+  CLUSTER_NAME: enterprise-knowledge-agent
+  REGION: us-central1
+
+jobs:
+  deploy:
+    name: Build & deploy to GKE (WIF)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Restrict this job to trusted paths.
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      id-token: write # required for OIDC → WIF
+    steps:
+      - uses: actions/checkout@v4
+
+      # --- Authenticate via WIF (no JSON key) ---
+      - name: Authenticate to Google Cloud (WIF)
+        id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: enterprise-knowledge-agent@${{ secrets.PROJECT_ID }}.iam.gserviceaccount.com
+          # token_format: access_token gives us a short-lived token for GCR.
+          token_format: access_token
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ secrets.PROJECT_ID }}
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker ${{ env.IMAGE_REGISTRY }}
+
+      # --- Build + push images ---
+      - name: Build & push backend image
+        run: |
+          cd fastapi-backend
+          docker build -t ${{ env.IMAGE_REGISTRY }}/backend:production .
+          docker push ${{ env.IMAGE_REGISTRY }}/backend:production
+
+      - name: Build & push frontend image
+        run: |
+          cd frontend
+          docker build -t ${{ env.IMAGE_REGISTRY }}/frontend:production .
+          docker push ${{ env.IMAGE_REGISTRY }}/frontend:production
+
+      # --- Get cluster creds ---
+      - name: Get GKE credentials
+        uses: google-github-actions/get-gke-credentials@v2
+        with:
+          cluster_name: ${{ env.CLUSTER_NAME }}
+          location: ${{ env.REGION }}
+          project_id: ${{ secrets.PROJECT_ID }}
+
+      # --- Helm deploy ---
+      - name: Install Helm
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          helm version
+
+      - name: Deploy with Helm
+        env:
+          IMAGE_REGISTRY: ${{ env.IMAGE_REGISTRY }}
+        run: |
+          helm upgrade --install enterprise-knowledge-agent \
+            infrastructure/helm/enterprise-knowledge-agent \
+            --namespace default \
+            --values infrastructure/helm/enterprise-knowledge-agent/values-prod.yaml \
+            --set global.imageRegistry="$IMAGE_REGISTRY" \
+            --set global.project_id="${{ secrets.PROJECT_ID }}" \
+            --wait --timeout 10m
+
+      # --- Apply secret provider class (idempotent) ---
+      - name: Apply SecretProviderClass
+        run: |
+          sed -i "s|PROJECT_ID|${{ secrets.PROJECT_ID }}|g" infrastructure/k8s/secret-provider-class.yaml
+          kubectl apply -f infrastructure/k8s/secret-provider-class.yaml
+
+      - name: Verify rollout
+        run: |
+          kubectl rollout status deployment/backend --timeout=3m
+          kubectl rollout status deployment/frontend --timeout=3m
+          kubectl rollout status deployment/worker --timeout=3m
+          kubectl get pods -l app=enterprise-knowledge-agent

@@ -3,8 +3,12 @@
 from celery import Celery
 
 from app.core.config import get_settings
+from app.core.otel import init_observability
 
 settings = get_settings()
+
+# Initialize observability for the worker process (OTel traces + metrics).
+init_observability(settings)
 
 celery_app = Celery(
     "enterprise_knowledge_agent",

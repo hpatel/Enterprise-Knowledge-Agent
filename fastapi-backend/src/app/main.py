@@ -11,6 +11,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.api import api_router
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging, get_logger
+from app.core.otel import init_observability, instrument_fastapi
 from app.core.tenant import TenantMiddleware
 from app.db.redis import close_redis, init_redis
 
@@ -25,6 +26,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info("application_started", app_name=settings.app_name)
+        # Initialize observability (OTel traces + Prometheus metrics).
+        init_observability(settings)
         # Initialize Redis
         await init_redis(settings)
         yield
@@ -41,6 +44,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     app.state.settings = settings
+
+    # Add observability instrumentation (no-op when OTel disabled).
+    instrument_fastapi(app)
 
     # Add tenant resolution middleware
     app.add_middleware(TenantMiddleware)
