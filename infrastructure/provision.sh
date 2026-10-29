@@ -106,7 +106,7 @@ for role in \
   roles/cloudsql.client \
   roles/secretmanager.secretAccessor \
   roles/cloudtrace.agent \
-  roles/artifactregistry.admin; do
+  roles/artifactregistry.writer; do
   if ! gcloud projects get-iam-policy "${PROJECT_ID}" --flatten="bindings[].members" \
       --filter="bindings.members:${GSA_FULL}" --format="value(bindings.role)" \
       | grep -qx "${role}"; then

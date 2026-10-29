@@ -50,8 +50,6 @@ jobs:
         with:
           workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
           service_account: enterprise-knowledge-agent@${{ secrets.PROJECT_ID }}.iam.gserviceaccount.com
-          # token_format: access_token gives us a short-lived token for GCR.
-          token_format: access_token
 
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v2
@@ -59,7 +57,8 @@ jobs:
           project_id: ${{ secrets.PROJECT_ID }}
 
       - name: Configure Docker for Artifact Registry
-        run: gcloud auth configure-docker ${{ env.IMAGE_REGISTRY }}
+        run: |
+          gcloud auth configure-docker ${{ env.IMAGE_REGISTRY }} --quiet
 
       # --- Build + push images ---
       - name: Build & push backend image
