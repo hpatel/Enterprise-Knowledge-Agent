@@ -50,6 +50,8 @@ jobs:
         with:
           workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
           service_account: enterprise-knowledge-agent@${{ secrets.PROJECT_ID }}.iam.gserviceaccount.com
+          # Use default token format to configure gcloud CLI fully (not just access_token)
+          # This ensures gcloud auth configure-docker works properly
 
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v2
@@ -59,6 +61,8 @@ jobs:
       - name: Configure Docker for Artifact Registry
         run: |
           gcloud auth configure-docker ${{ env.IMAGE_REGISTRY }} --quiet
+          # Verify authentication works
+          gcloud auth list --filter=status:ACTIVE --format="value(account)"
 
       # --- Build + push images ---
       - name: Build & push backend image

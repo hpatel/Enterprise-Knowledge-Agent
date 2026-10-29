@@ -23,6 +23,7 @@ RUN addgroup --system --gid 1001 nodejs \
 
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+# Copy public directory from source (not builder) since it may be empty in builder output
 COPY --chown=nextjs:nodejs public ./public
 
 USER nextjs
