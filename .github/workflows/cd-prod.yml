@@ -50,8 +50,7 @@ jobs:
         with:
           workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
           service_account: enterprise-knowledge-agent@${{ secrets.PROJECT_ID }}.iam.gserviceaccount.com
-          # Use default token format to configure gcloud CLI fully (not just access_token)
-          # This ensures gcloud auth configure-docker works properly
+          token_format: access_token
 
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v2
@@ -62,10 +61,10 @@ jobs:
         run: |
           # Configure Docker to use gcloud as credential helper
           gcloud auth configure-docker ${{ env.IMAGE_REGISTRY }} --quiet
+          # Also configure Docker to use the access token directly
+          echo "${{ steps.auth.outputs.access_token }}" | docker login -u oauth2accesstoken --password-stdin ${{ env.IMAGE_REGISTRY }}
           # Verify the service account is active
           gcloud auth list --filter=status:ACTIVE --format="value(account)"
-          # Test Docker authentication
-          docker pull ${{ env.IMAGE_REGISTRY }}/backend:production 2>/dev/null || true
 
       # --- Build + push images ---
       - name: Build & push backend image
