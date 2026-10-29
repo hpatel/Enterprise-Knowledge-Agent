@@ -50,12 +50,12 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: backend-secrets
-                  key: openai-api-key
+                  key: openai-key
             - name: PINECONE_API_KEY
               valueFrom:
                 secretKeyRef:
                   name: backend-secrets
-                  key: pinecone-api-key
+                  key: pinecone-key
           resources:
             {{- toYaml .Values.worker.resources | nindent 12 }}
           volumeMounts:
@@ -73,7 +73,7 @@ spec:
         {{- if .Values.secretManager.enabled }}
         - name: secrets-store-inline
           csi:
-            driver: secrets-store.csi.k8s.io
+            driver: secrets-store-gke.csi.k8s.io
             readOnly: true
             volumeAttributes:
               secretProviderClass: enterprise-knowledge-agent-backend-sa
