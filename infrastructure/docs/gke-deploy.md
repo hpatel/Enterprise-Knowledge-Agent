@@ -51,7 +51,9 @@ This creates (idempotently):
 - Artifact Registry repo `eka-images`
 - **WIF pool + OIDC provider** for GitHub Actions (`hpatel/enterprise-knowledge-agent`)
 - Runtime GSA `enterprise-knowledge-agent@<proj>.iam.gserviceaccount.com`
-  with `cloudsql.client` + `secretmanager.secretAccessor`
+  with `cloudsql.client` + `secretmanager.secretAccessor` + `cloudtrace.agent`
+  + `artifactregistry.writer` (writer is required so the CD workflow can push
+  images to Artifact Registry via WIF)
 - Grant: WIF principalSet → `roles/iam.workloadIdentityUser` (scoped to that GSA)
 - Autopilot cluster `enterprise-knowledge-agent` (WIF pool enabled)
 - Secret Manager CSI driver + secret sync enabled (`--enable-secret-manager --enable-secret-sync`)

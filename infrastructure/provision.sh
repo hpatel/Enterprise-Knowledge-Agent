@@ -102,7 +102,11 @@ if ! gcloud iam service-accounts describe "${GSA_EMAIL}" --project="${PROJECT_ID
   gcloud iam service-accounts create "${GSA_NAME}" \
     --display-name="Enterprise Knowledge Agent runtime" --project="${PROJECT_ID}"
 fi
-for role in roles/cloudsql.client roles/secretmanager.secretAccessor roles/cloudtrace.agent; do
+for role in \
+  roles/cloudsql.client \
+  roles/secretmanager.secretAccessor \
+  roles/cloudtrace.agent \
+  roles/artifactregistry.writer; do
   if ! gcloud projects get-iam-policy "${PROJECT_ID}" --flatten="bindings[].members" \
       --filter="bindings.members:${GSA_FULL}" --format="value(bindings.role)" \
       | grep -qx "${role}"; then
